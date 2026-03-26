@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>逆転テトリス</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #222;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+        }
+        h1 {
+            margin: 0 0 10px 0;
+            font-size: 2rem;
+            color: #FF5722; /* テーマカラーを赤系に変更 */
+        }
+        #score-board {
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+        }
+        canvas {
+            background-color: #111;
+            border: 4px solid #555;
+            box-shadow: 0 0 15px rgba(255, 87, 34, 0.2);
+            /* 天井（上部）のボーダーを強調 */
+            border-top: 4px solid #FF5722; 
+        }
+        .controls {
+            margin-top: 15px;
+            color: #aaa;
+            text-align: center;
+            line-height: 1.6;
+        }
+        kbd {
+            background-color: #444;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid #666;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>REVERSE TETRIS</h1>
+    <div id="score-board">スコア: <span id="score">0</span></div>
+    <canvas id="gameCanvas" width="300" height="600"></canvas>
+    
+    <div class="controls">
+        操作方法<br>
+        <kbd>←</kbd> <kbd>→</kbd> : 左右移動<br>
+        <kbd>↓</kbd> : 回転<br>
+        <kbd>↑</kbd> : 早く上げる
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+
+        const COLS = 10;
+        const ROWS = 20;
+        const BLOCK_SIZE = 30;
+        
+        const COLORS = [
+            null,
+            '#00FFFF', '#0000FF', '#FFA500', '#FFFF00', '#00FF00', '#800080', '#FF0000'
+        ];
+
+        const SHAPES = [
+            [],
+            [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
+            [[2, 0, 0], [2, 2, 2], [0, 0, 0]],
+            [[0, 0, 3], [3, 3, 3], [0, 0, 0]],
+            [[4, 4], [4, 4]],
+            [[0, 5, 5], [5, 5, 0], [0, 0, 0]],
+            [[0, 6, 0], [6, 6, 6], [0, 0, 0]],
+            [[7, 7, 0], [0, 7, 7], [0, 0, 0]]
+        ];
+
+        let board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+        let score = 0;
+        let animationId;
+        let dropCounter = 0;
+        let dropInterval = 1000; 
+        let lastTime = 0;
+
+        let player = {
+            pos: { x: 0, y: 0 },
+            matrix: null
+        };
+
+        function createPiece() {
+            const typeId = Math.floor(Math.random() * 7) + 1;
+            return SHAPES[typeId];
+        }
+
+        function resetPlayer() {
+            player.matrix = createPiece();
+            // 【変更点】一番下からスタートさせる
+            player.pos.y = ROWS - player.matrix.length;
+            player.pos.x = Math.floor(COLS / 2) - Math.floor(player.matrix[0].length / 2);
+
+            // ゲームオーバー判定（一番下に出現した瞬間にぶつかる＝下までブロックが埋まった）
+            if (collide(board, player)) {
+                board = Array.from({ length: ROWS }, () => Array(COLS).fill(0));
+                score = 0;
+                updateScore();
+                dropInterval = 1000;
+            }
+        }
+
+        function collide(board, player) {
+            const [m, o] = [player.matrix, player.pos];
+            for (let y = 0; y < m.length; ++y) {
+                for (let x = 0; x < m[y].length; ++x) {
+                    if (m[y][x] !== 0 &&
+                       (board[y + o.y] && board[y + o.y][x + o.x]) !== 0) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function merge(board, player) {
+            player.matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        board[y + player.pos.y][x + player.pos.x] = value;
+                    }
+                });
+            });
+        }
+
+        function sweep() {
+            // 【変更点】天井側（インデックス0）からチェック
+            outer: for (let y = 0; y < ROWS; ++y) {
+                for (let x = 0; x < COLS; ++x) {
+                    if (board[y][x] === 0) {
+                        continue outer; 
+                    }
+                }
+                // 【変更点】揃った行を削除し、一番「下」に新しい空の行を追加する
+                const row = board.splice(y, 1)[0].fill(0);
+                board.push(row); 
+                --y; 
+
+                score += 100;
+                dropInterval = Math.max(100, 1000 - (Math.floor(score / 500) * 100));
+            }
+            updateScore();
+        }
+
+        function updateScore() {
+            scoreElement.innerText = score;
+        }
+
+        // 【変更点】ブロックを上へ昇らせる
+        function playerDrop() {
+            player.pos.y--; // Y座標を減らす＝上へ移動
+            if (collide(board, player)) {
+                player.pos.y++; // 衝突したら一つ下へ戻す
+                merge(board, player); 
+                resetPlayer(); 
+                sweep(); 
+            }
+            dropCounter = 0;
+        }
+
+        function playerMove(dir) {
+            player.pos.x += dir;
+            if (collide(board, player)) {
+                player.pos.x -= dir;
+            }
+        }
+
+        function rotate(matrix) {
+            return matrix[0].map((val, index) => matrix.map(row => row[index]).reverse());
+        }
+
+        function playerRotate() {
+            const pos = player.pos.x;
+            let offset = 1;
+            player.matrix = rotate(player.matrix);
+            
+            while (collide(board, player)) {
+                player.pos.x += offset;
+                offset = -(offset + (offset > 0 ? 1 : -1));
+                if (offset > player.matrix[0].length) {
+                    player.matrix = rotate(rotate(rotate(player.matrix)));
+                    player.pos.x = pos;
+                    return;
+                }
+            }
+        }
+
+        function draw() {
+            ctx.fillStyle = '#111';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawMatrix(board, { x: 0, y: 0 });
+            drawMatrix(player.matrix, player.pos);
+        }
+
+        function drawMatrix(matrix, offset) {
+            matrix.forEach((row, y) => {
+                row.forEach((value, x) => {
+                    if (value !== 0) {
+                        ctx.fillStyle = COLORS[value];
+                        ctx.fillRect((x + offset.x) * BLOCK_SIZE, (y + offset.y) * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+                        
+                        ctx.strokeStyle = '#000';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect((x + offset.x) * BLOCK_SIZE, (y + offset.y) * BLOCK_SIZE, BLOCK_SIZE, BLOCK_SIZE);
+                    }
+                });
+            });
+        }
+
+        function update(time = 0) {
+            const deltaTime = time - lastTime;
+            lastTime = time;
+
+            dropCounter += deltaTime;
+            if (dropCounter > dropInterval) {
+                playerDrop();
+            }
+
+            draw();
+            animationId = requestAnimationFrame(update);
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.keyCode === 37) {
+                playerMove(-1); // 左
+            } else if (event.keyCode === 39) {
+                playerMove(1);  // 右
+            } else if (event.keyCode === 38) {
+                playerDrop();   // 【変更】上キーで加速
+            } else if (event.keyCode === 40) {
+                playerRotate(); // 【変更】下キーで回転
+            }
+        });
+
+        resetPlayer();
+        update();
+
+    </script>
+</body>
+</html>
